@@ -183,3 +183,16 @@ func TestShapeIsIndentAndLengthPerLine(t *testing.T) {
 		t.Fatalf("shape %v, want %v", got, want)
 	}
 }
+
+// A Markdown code block is coloured by the language its fence names, by name, alias or extension.
+func TestHighlightLangKnowsNamesAndAliases(t *testing.T) {
+	for _, lang := range []string{"powershell", "ps1", "csharp", "c#", "lua", "graphql", "Python", "kotlin"} {
+		lines := HighlightLang(lang, "block.md", "function f() { return 1 }")
+		if len(lines) != 1 || !strings.Contains(lines[0], "<i class=") {
+			t.Fatalf("%s not highlighted: %q", lang, lines)
+		}
+	}
+	if lines := HighlightLang("no-such-language", "block.txt", "plain"); len(lines) != 1 || strings.Contains(lines[0], "<span") {
+		t.Fatalf("unknown language coloured: %q", lines)
+	}
+}

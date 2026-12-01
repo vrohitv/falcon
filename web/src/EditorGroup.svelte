@@ -126,6 +126,25 @@
     else openNow(path, at, sel, fromTab);
   }
   function openNow(path: string, at: number, sel: { col: number; len: number } | null = null, fromTab = false) {
+    // Editing this file: the editor goes to the line (the outline while editing), the edit kept.
+    if (path === selected && editing && editorRef) {
+      if (!fromTab) {
+        editorRef.revealLine(at);
+        onlocation?.(path, at);
+      }
+      pendingAnchor = "";
+      return;
+    }
+    // The Markdown preview on screen: a line of it (the outline, a link to a line) is scrolled to in place.
+    if (path === selected && mdView && mode === "source" && !editing && shownAs === "markdown" && !asSource) {
+      if (!fromTab) {
+        if (pendingAnchor) mdView.revealAnchor(pendingAnchor);
+        else mdView.revealLine(at);
+        onlocation?.(path, at);
+      }
+      pendingAnchor = "";
+      return;
+    }
     const showing = viewer && mode === "source" && !editing;
     if (path === selected && showing) {
       // The file already on screen: its tab does nothing; a line in it is gone to without reloading.
@@ -140,12 +159,23 @@
     selectAt = sel;
     selected = path;
     line = at;
+    anchorAt = pendingAnchor;
+    pendingAnchor = "";
     mode = "source";
     version++;
     if (!tabs.includes(path)) tabs = [...tabs, path].slice(-40);
     onlocation?.(path, at);
     oncheck(path);
     void loadOutline();
+  }
+
+  // A link from one Markdown document to a heading of another (guide.md#install): opened there.
+  let pendingAnchor = "",
+    anchorAt = $state(""),
+    mdView = $state<ReturnType<typeof MarkdownView>>();
+  function openFromDoc(path: string, at: number, anchor?: string) {
+    pendingAnchor = anchor ?? "";
+    openFile(path, at);
   }
 
   /** Opens a file here, at a line, selecting a match there if given. */
@@ -644,9 +674,9 @@
               }
             }}
             disk={myDisk}
-          />{#if livePreview && draft !== null}<MarkdownView path={selected} text={draft} onopen={(p, l) => openFile(p, l)} />{/if}
+          />{#if livePreview && draft !== null}<MarkdownView path={selected} text={draft} onopen={openFromDoc} />{/if}
         </div>{/key}
-    {:else if selected && shownAs === "markdown" && !asSource}{#key selected + version}<MarkdownView path={selected} disk={myDisk} onopen={(p, l) => openFile(p, l)} />{/key}
+    {:else if selected && shownAs === "markdown" && !asSource}{#key selected + version}<MarkdownView bind:this={mdView} path={selected} disk={myDisk} startLine={line} anchor={anchorAt} onopen={openFromDoc} />{/key}
     {:else if selected && shownAs !== "code" && !(previewable && asSource)}{#key selected}<MediaView path={selected} viewer={shownAs} version={diskVersion} />{/key}
     {:else if selected}{#key selected + version}<CodeViewer
           bind:this={viewer}
@@ -683,9 +713,9 @@
         <div class="section-label">
           Outline<button class="icon-button" aria-label="Close outline" onclick={() => (showOutline = false)}><PanelRightClose size={13} /></button>
         </div>
-        {#each outline as sym}<button onclick={() => open(selected, sym.line)}
+        {#each outline as sym}<button class:heading={/^h[1-6]$/.test(sym.kind)} style:padding-left={/^h[1-6]$/.test(sym.kind) ? `${10 + (Number(sym.kind[1]) - 1) * 12}px` : null} onclick={() => open(selected, sym.line)}
             ><span class="symbol-kind">{sym.kind.slice(0, 2)}</span>{sym.name}<span>{sym.line}</span></button
-          >{/each}{#if !outline.length}<p class="small muted">No declarations found.</p>{/if}
+          >{/each}{#if !outline.length}<p class="small muted">{shownAs === "markdown" ? "No headings." : "No declarations found."}</p>{/if}
       </aside>{/if}
   </div>
 </div>

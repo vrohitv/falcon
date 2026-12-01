@@ -81,6 +81,17 @@ func main() {}
 
 - [x] done
 - [ ] open
+
+## References
+
+![diagram][pic] then see [installing][guide-install].
+
+```powershell
+Get-ChildItem | Where-Object { $_.Length -gt 0 }
+```
+
+[pic]: assets/pic.png
+[guide-install]: docs/guide.md#install
 """)
 (g / "list.txt").write_text("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n")
 PY

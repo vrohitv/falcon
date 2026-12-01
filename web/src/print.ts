@@ -20,6 +20,7 @@ body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .markdown .md-table { overflow: visible; }
 .markdown img { max-width: 100%; }
 .markdown a { color: inherit; }
+.markdown .md-code-head { display: none; }
 `;
 
 /** Every rule of Falcon's own stylesheets, so the paper uses the same type, tokens and highlighting. */

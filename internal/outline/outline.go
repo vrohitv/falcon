@@ -33,7 +33,9 @@ func Of(path, content string) []Definition {
 	}
 	out := []Definition{}
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".lock", ".csv", ".svg", ".html", ".css", "":
+	case ".md", ".markdown", ".mdx":
+		return markdownOutline(path, content)
+	case ".txt", ".json", ".yaml", ".yml", ".toml", ".lock", ".csv", ".svg", ".html", ".css", "":
 		return out
 	}
 	for i, line := range strings.Split(content, "\n") {
@@ -112,4 +114,57 @@ func receiver(expr ast.Expr) string {
 		return receiver(t.X)
 	}
 	return "?"
+}
+
+var (
+	atxHeading    = regexp.MustCompile(`^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
+	setextHeading = regexp.MustCompile(`^ {0,3}(=+|-+)[ \t]*$`)
+	headingMarks  = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)|[*_~]|`+"`")
+)
+
+// markdownOutline lists a Markdown document's headings (# and underlined), as h1 to h6, skipping fenced
+// code (a "# comment" in a shell block is not a heading).
+func markdownOutline(path, content string) []Definition {
+	out := []Definition{}
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	fence := ""
+	for i, line := range lines {
+		trimmed := strings.TrimLeft(line, " ")
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = trimmed[:3]
+			continue
+		}
+		level, text := 0, ""
+		if m := atxHeading.FindStringSubmatch(line); m != nil {
+			level, text = len(m[1]), m[2]
+		} else if i+1 < len(lines) && strings.TrimSpace(line) != "" && !strings.HasPrefix(trimmed, "-") && !strings.HasPrefix(trimmed, "|") {
+			if m := setextHeading.FindStringSubmatch(lines[i+1]); m != nil {
+				level, text = 2, strings.TrimSpace(line)
+				if m[1][0] == '=' {
+					level = 1
+				}
+			}
+		}
+		if level == 0 {
+			continue
+		}
+		// The text as read: links by their label, emphasis and code marks dropped.
+		text = strings.TrimSpace(headingMarks.ReplaceAllStringFunc(text, func(s string) string {
+			if m := headingMarks.FindStringSubmatch(s); m != nil && m[1] != "" {
+				return m[1]
+			}
+			return ""
+		}))
+		if text == "" {
+			continue
+		}
+		out = append(out, Definition{Name: text, Kind: "h" + string(rune('0'+level)), Path: path, Line: i + 1})
+	}
+	return out
 }

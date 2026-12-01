@@ -153,6 +153,10 @@
     }
   }
 
+  /** Goes to a line (the outline, a link) without leaving the edit. */
+  export function revealLine(n: number) {
+    if (!loading) goTo(n);
+  }
   function goTo(n: number) {
     if (!area) return;
     const target = Math.max(1, Math.min(n, lines));

@@ -28,3 +28,23 @@ func TestOutlineGoAndOthers(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 }
+
+func TestMarkdownOutlineIsItsHeadings(t *testing.T) {
+	doc := "# Title\n\nIntro with `code`.\n\n## Install *now*\n\n```sh\n# not a heading\n```\n\nUnderlined\n==========\n\nSecond\n------\n\n- item\n---\n\n### [Linked](docs/x.md) part ###\n"
+	got := Of("README.md", doc)
+	want := []Definition{
+		{Name: "Title", Kind: "h1", Line: 1},
+		{Name: "Install now", Kind: "h2", Line: 5},
+		{Name: "Underlined", Kind: "h1", Line: 11},
+		{Name: "Second", Kind: "h2", Line: 14},
+		{Name: "Linked part", Kind: "h3", Line: 20},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%+v", got)
+	}
+	for i, w := range want {
+		if got[i].Name != w.Name || got[i].Kind != w.Kind || got[i].Line != w.Line {
+			t.Fatalf("heading %d: %+v, want %+v", i, got[i], w)
+		}
+	}
+}

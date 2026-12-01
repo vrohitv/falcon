@@ -50,9 +50,12 @@ function remember(key: string, html: string) {
 export async function highlightBlocks(root: ParentNode) {
   const jobs: Promise<void>[] = [];
   for (const pre of root.querySelectorAll<HTMLElement>("pre.md-code[data-lang]")) {
-    const e = ext[pre.dataset.lang || ""];
+    // Any language the server's highlighter knows by name or alias ("powershell", "c#", "graphql"…); the
+    // table above only supplies a file name for the few it would not find by name.
+    const lang = pre.dataset.lang || "";
+    const e = ext[lang] || lang.replace(/[^\w+#-]/g, "");
     const code = pre.querySelector("code");
-    if (!e || !code || pre.dataset.done) continue;
+    if (!lang || !code || pre.dataset.done) continue;
     pre.dataset.done = "1";
     const text = code.textContent || "",
       key = e + "\u0000" + text,
@@ -63,7 +66,7 @@ export async function highlightBlocks(root: ParentNode) {
       continue;
     }
     jobs.push(
-      api<{ lines: string[] }>("/api/highlight", { method: "POST", body: JSON.stringify({ path: "block." + e, text }) })
+      api<{ lines: string[] }>("/api/highlight", { method: "POST", body: JSON.stringify({ path: "block." + e, text, lang }) })
         .then((r) => {
           const html = r.lines.join("\n");
           remember(key, html);

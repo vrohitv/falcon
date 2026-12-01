@@ -9,7 +9,19 @@ export interface RenderOptions {
   resolve?: (href: string) => string | null;
   /** The URL that shows a repository file's bytes (for images). */
   raw?: (path: string) => string;
+  /** Code blocks get a header with their language and a Copy button (the document viewer). */
+  copy?: boolean;
+  /** (internal) Reference definitions ([name]: target), and the line the text being rendered starts on. */
+  refs?: Map<string, string>;
+  base?: number;
 }
+
+// A link or image destination: <with spaces> or a run without spaces, then an optional title.
+const DEST = String.raw`(<[^>\n]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?`;
+const dest = (d: string) => (d.startsWith("<") ? d.slice(1, -1) : d);
+const refKey = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+// [name]: target "title" — a definition, written once, used by [text][name], [name][] and [name].
+const definition = /^ {0,3}\[([^\]]+)\]:\s*(<[^>]*>|\S+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/;
 
 const escapeMap: Record<string, string> = {
   "&": "&amp;",
@@ -20,6 +32,13 @@ const escapeMap: Record<string, string> = {
 };
 export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => escapeMap[c]);
 
+function safeDecode(s: string) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
 function slug(text: string) {
   return text
     .toLowerCase()
@@ -46,9 +65,27 @@ function inline(text: string, o: RenderOptions): string {
     links.push(html);
     return `\u0001${links.length - 1}\u0001`;
   };
-  // Images first (a linked badge is an image inside a link).
-  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt: string, src: string) => keep(image(alt, src, o)));
-  text = text.replace(/\[((?:[^\]]|\u0001\d+\u0001)*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label: string, href: string) => keep(link(label, href, o)));
+  const ref = (name: string) => o.refs?.get(refKey(name));
+  // Images first (a linked badge is an image inside a link): inline, then by reference.
+  text = text.replace(new RegExp(String.raw`!\[([^\]]*)\]\(` + DEST + String.raw`\)`, "g"), (_, alt: string, src: string) => keep(image(alt, dest(src), o)));
+  text = text.replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, (whole, alt: string, name: string) => {
+    const src = ref(name || alt);
+    return src === undefined ? whole : keep(image(alt, src, o));
+  });
+  text = text.replace(/!\[([^\]]+)\](?![[(])/g, (whole, alt: string) => {
+    const src = ref(alt);
+    return src === undefined ? whole : keep(image(alt, src, o));
+  });
+  text = text.replace(new RegExp(String.raw`\[((?:[^\]]|\u0001\d+\u0001)*)\]\(` + DEST + String.raw`\)`, "g"), (_, label: string, href: string) => keep(link(label, dest(href), o)));
+  text = text.replace(/\[((?:[^\]]|\u0001\d+\u0001)*)\]\[([^\]]*)\]/g, (whole, label: string, name: string) => {
+    const href = ref(name || label);
+    return href === undefined ? whole : keep(link(label, href, o));
+  });
+  // [name] alone is a link only when name is defined (a "[x]" in prose stays text).
+  text = text.replace(/\[([^\]\u0001]+)\](?![[(:])/g, (whole, name: string) => {
+    const href = ref(name);
+    return href === undefined ? whole : keep(link(name, href, o));
+  });
   // The inline HTML READMEs use: a few formatting tags are kept, images and links resolved, the rest dropped.
   text = text.replace(/<!--[\s\S]*?-->/g, "");
   text = text.replace(/<img\b([^>]*)>/gi, (_, attrs: string) => {
@@ -93,12 +130,14 @@ function link(label: string, href: string, o: RenderOptions) {
   if (/^(https?:|mailto:)/i.test(href)) {
     return `<a href="${escape(href)}" target="_blank" rel="noreferrer">${text}</a>`;
   }
-  if (href.startsWith("#")) return `<a href="${escape(href)}" data-anchor="${escape(slug(decodeURIComponent(href.slice(1))))}">${text}</a>`;
+  if (href.startsWith("#")) return `<a href="${escape(href)}" data-anchor="${escape(slug(safeDecode(href.slice(1))))}">${text}</a>`;
   const target = o.resolve?.(href);
   if (target) {
     const [path, hash = ""] = target.split("#");
     const line = hash.match(/^L(\d+)/)?.[1] || "";
-    return `<a href="#" class="md-file" data-path="${escape(path)}" data-line="${line}">${text}</a>`;
+    // docs/guide.md#install: the heading, by the id the renderer gives it.
+    const heading = !line && hash ? ` data-hash="${escape(slug(safeDecode(hash)))}"` : "";
+    return `<a href="#" class="md-file" data-path="${escape(path)}" data-line="${line}"${heading}>${text}</a>`;
   }
   return text;
 }
@@ -144,12 +183,37 @@ function table(lines: string[], o: RenderOptions) {
 
 export function renderMarkdown(source: string, o: RenderOptions = {}): string {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  if (!o.refs) {
+    // Reference definitions anywhere in the document (outside code), collected first and removed (each
+    // becomes an empty line, so every other line keeps its number). The first definition of a name wins.
+    const refs = new Map<string, string>();
+    let fence = "";
+    for (let n = 0; n < lines.length; n++) {
+      const t = lines[n].trimStart();
+      if (fence) {
+        if (t.startsWith(fence)) fence = "";
+        continue;
+      }
+      if (t.startsWith("```") || t.startsWith("~~~")) {
+        fence = t.slice(0, 3);
+        continue;
+      }
+      const d = lines[n].match(definition);
+      if (d) {
+        if (!refs.has(refKey(d[1]))) refs.set(refKey(d[1]), dest(d[2]));
+        lines[n] = "";
+      }
+    }
+    o = { ...o, refs };
+  }
+  const base = o.base ?? 0;
   const out: string[] = [];
   const used = new Map<string, number>();
   let i = 0;
   const isBlockStart = (l: string) =>
     /^(#{1,6}\s|```|~~~|>|\s*([-*+]|\d+[.)])\s|\s*(---|\*\*\*|___)\s*$)/.test(l) ||
-    (l.includes("|") && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1] || ""));
+    (l.includes("|") && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1] || "")) ||
+    (l.trim() !== "" && /^ {0,3}(=+|-+)\s*$/.test(lines[i + 1] || ""));
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) {
@@ -163,7 +227,12 @@ export function renderMarkdown(source: string, o: RenderOptions = {}): string {
       while (i < lines.length && !lines[i].trim().startsWith(fence[2])) body.push(lines[i++]);
       i++;
       const lang = fence[3] ? ` data-lang="${escape(fence[3].toLowerCase())}"` : "";
-      out.push(`<pre class="md-code"${lang}><code>${escape(body.join("\n"))}</code></pre>`);
+      const pre = `<pre class="md-code"${lang}><code>${escape(body.join("\n"))}</code></pre>`;
+      out.push(
+        o.copy
+          ? `<div class="md-code-block"><div class="md-code-head"><span>${escape(fence[3] || "")}</span><button type="button" class="md-copy" aria-label="Copy code">Copy</button></div>${pre}</div>`
+          : pre,
+      );
       continue;
     }
     const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
@@ -174,7 +243,7 @@ export function renderMarkdown(source: string, o: RenderOptions = {}): string {
       const n = used.get(id) || 0;
       used.set(id, n + 1);
       if (n) id += "-" + n;
-      out.push(`<h${level} id="${escape(id)}">${inline(text, o)}</h${level}>`);
+      out.push(`<h${level} id="${escape(id)}" data-line="${base + i + 1}">${inline(text, o)}</h${level}>`);
       i++;
       continue;
     }
@@ -185,8 +254,9 @@ export function renderMarkdown(source: string, o: RenderOptions = {}): string {
     }
     if (line.startsWith(">")) {
       const body: string[] = [];
+      const start = i;
       while (i < lines.length && lines[i].startsWith(">")) body.push(lines[i++].replace(/^>\s?/, ""));
-      out.push(`<blockquote>${renderMarkdown(body.join("\n"), o)}</blockquote>`);
+      out.push(`<blockquote>${renderMarkdown(body.join("\n"), { ...o, base: base + start })}</blockquote>`);
       continue;
     }
     if (line.includes("|") && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1] || "")) {
@@ -228,6 +298,19 @@ export function renderMarkdown(source: string, o: RenderOptions = {}): string {
       }
       const tag = ordered ? "ol" : "ul";
       out.push(`<${tag}>${items.map((x) => `<li>${x}</li>`).join("")}</${tag}>`);
+      continue;
+    }
+    // Underlined headings: "Title" over "=====" (h1) or "-----" (h2).
+    const under = (lines[i + 1] || "").match(/^ {0,3}(=+|-+)\s*$/);
+    if (under && !/^(\s*([-*+]|\d+[.)])\s|>|#|\|)/.test(line)) {
+      const level = under[1][0] === "=" ? 1 : 2;
+      const text = line.trim();
+      let id = slug(text.replace(/[`*_]/g, ""));
+      const n = used.get(id) || 0;
+      used.set(id, n + 1);
+      if (n) id += "-" + n;
+      out.push(`<h${level} id="${escape(id)}" data-line="${base + i + 1}">${inline(text, o)}</h${level}>`);
+      i += 2;
       continue;
     }
     const para: string[] = [];

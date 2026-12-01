@@ -161,6 +161,8 @@ func (s *Server) highlight(w http.ResponseWriter, r *http.Request, rp *workspace
 	var req struct {
 		Path string `json:"path"`
 		Text string `json:"text"`
+		// Lang: a Markdown code block's language, when it is one.
+		Lang string `json:"lang"`
 	}
 	if err := body(w, r, &req); err != nil {
 		fail(w, err)
@@ -168,6 +170,10 @@ func (s *Server) highlight(w http.ResponseWriter, r *http.Request, rp *workspace
 	}
 	if len(req.Text) > 1<<20 {
 		fail(w, errors.New("text too large to highlight"))
+		return
+	}
+	if req.Lang != "" {
+		respond(w, map[string]any{"lines": ide.HighlightLang(req.Lang, req.Path, req.Text)})
 		return
 	}
 	respond(w, map[string]any{"lines": ide.HighlightText(req.Path, req.Text)})

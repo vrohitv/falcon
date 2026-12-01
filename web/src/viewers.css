@@ -58,6 +58,46 @@
   border-radius: 4px;
   background: var(--surface-hover);
 }
+/* A code block: its language and a Copy button over the code. */
+.markdown .md-code-block {
+  margin: 0 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.markdown .md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 4px 14px;
+  border-bottom: 1px solid var(--line);
+  font: 11px var(--font-mono);
+  color: var(--subtle);
+  min-height: 30px;
+}
+.markdown .md-copy {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--editor);
+  color: var(--muted);
+  font: 11px var(--font-ui);
+  cursor: pointer;
+}
+.markdown .md-copy:hover {
+  color: var(--bright);
+  border-color: var(--line-strong);
+}
+.markdown .md-copy.done {
+  color: var(--success);
+}
+.markdown .md-code-block pre.md-code {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
 .markdown pre.md-code {
   padding: 12px 14px;
   border: 1px solid var(--line);
@@ -149,10 +189,34 @@
   background: var(--editor);
 }
 .markdown-doc {
-  max-width: 860px;
+  /* Wide screens use their width (as GitHub does at 1280px), narrow ones keep a margin. */
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 32px 40px 80px;
+  padding: 32px clamp(18px, 4vw, 56px) 80px;
   font-size: 14.5px;
+}
+@media (min-width: 1800px) {
+  .markdown-doc {
+    max-width: 1440px;
+    font-size: 15px;
+  }
+}
+/* A heading arrived at (the outline, a link to it): marked for a moment. */
+.markdown .md-target {
+  animation: md-target 1.6s ease;
+  scroll-margin-top: 16px;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: 16px;
+}
+@keyframes md-target {
+  0%,
+  40% {
+    background: var(--accent-muted);
+  }
+  100% {
+    background: transparent;
+  }
 }
 
 /* The Preview / Source switch */
