@@ -27,6 +27,7 @@
     ondone,
     ondirty,
     onerror,
+    ontext,
     disk = null,
   }: {
     path: string;
@@ -35,6 +36,8 @@
     ondone: (saved: boolean) => void;
     ondirty: (dirty: boolean) => void;
     onerror: (message: string) => void;
+    /** The text as it is being edited (for a live preview beside the editor), a moment after typing stops. */
+    ontext?: (text: string) => void;
   } = $props();
 
   const LH = 22;
@@ -64,6 +67,13 @@
     Array.from({ length: lines }, (_, i) => i + 1).join("\n"),
   );
   $effect(() => ondirty(dirty));
+  // The live preview follows the text, but not on every key of a fast typist in a long document.
+  $effect(() => {
+    if (!ontext || loading) return;
+    const t = text;
+    const timer = setTimeout(() => ontext(t), t.length > 200_000 ? 400 : 120);
+    return () => clearTimeout(timer);
+  });
   let reloadedAt = $state(0);
   // Someone else changed this file. With no local edits, take theirs and keep
   // the caret's line; with local edits, raise the conflict now rather than at
@@ -273,6 +283,10 @@
     }
   }
 
+  /** Ctrl+S with the focus elsewhere in the group (a toolbar button, the preview). */
+  export function saveNow() {
+    if (dirty && !saving && !loading) void save(false);
+  }
   async function save(overwrite: boolean) {
     if (saving || (!dirty && !overwrite)) return;
     saving = true;
@@ -415,3 +429,174 @@
     >
   </div>
 </div>
+
+<style>
+  /* The editor: a toolbar, the text, a status line. The text is a native textarea (undo, IME, selection,
+     find all stay the browser's) laid exactly over a highlighted copy of the lines on screen: the same
+     font, line height, padding and tab size, its own glyphs transparent so the colours show through,
+     its caret and selection visible. */
+  .editor {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    background: var(--editor);
+  }
+  .editor-toolbar,
+  .code-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 7px 15px;
+    font-size: 11px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .editor-toolbar {
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .editor-toolbar > div {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+  .editor-toolbar kbd {
+    margin-left: 6px;
+    font: 10px var(--font-mono);
+    opacity: 0.75;
+  }
+  .editing-badge {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .subtle {
+    color: var(--subtle);
+  }
+  .small {
+    font-size: 11px;
+  }
+  .dirty-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--warning);
+    flex-shrink: 0;
+  }
+  .saved-flash {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--success);
+  }
+  .editor-conflict {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 15px;
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .editor-conflict span {
+    flex: 1;
+    min-width: 200px;
+  }
+  .editor-loading {
+    padding: 18px;
+  }
+  .editor-body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    font: 13px/22px var(--font-mono);
+    font-variant-ligatures: none;
+    tab-size: 4;
+  }
+  .editor-gutter {
+    margin: 0;
+    width: 58px;
+    flex-shrink: 0;
+    padding: 0 18px 0 0;
+    box-sizing: border-box;
+    text-align: right;
+    font: inherit;
+    color: var(--subtle);
+    background: var(--editor);
+    user-select: none;
+    will-change: transform;
+    z-index: 1;
+  }
+  .editor-stack {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .editor-highlight {
+    position: absolute;
+    top: 0;
+    left: 0;
+    min-width: 100%;
+    padding-left: 4px;
+    box-sizing: border-box;
+    pointer-events: none;
+    will-change: transform;
+    color: var(--text);
+  }
+  .editor-highlight > :global(.code-text) {
+    height: 22px;
+    white-space: pre;
+  }
+  .editor-current {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 22px;
+    background: var(--surface-raised);
+  }
+  .editor-text {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0 28px 0 4px;
+    box-sizing: border-box;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    resize: none;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--bright);
+    font: inherit;
+    font-variant-ligatures: none;
+    letter-spacing: normal;
+    tab-size: 4;
+    white-space: pre;
+    overflow: auto;
+    z-index: 2;
+  }
+  .editor-text::selection {
+    background: var(--selection);
+    color: transparent;
+  }
+  .code-foot {
+    justify-content: flex-start;
+    border-top: 1px solid var(--line);
+  }
+  .code-foot span:nth-child(2) {
+    margin-left: auto;
+    color: var(--subtle);
+  }
+</style>

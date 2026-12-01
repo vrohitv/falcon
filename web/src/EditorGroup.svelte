@@ -391,6 +391,20 @@
   const previewable = $derived(shownAs === "markdown" || shownAs === "svg" || shownAs === "table");
   const textual = $derived(shownAs === "code" || previewable);
   let asSource = $state(false);
+  // Editing Markdown with Preview on: the editor and a live preview of the unsaved text side by side.
+  let draft = $state<string | null>(null),
+    editorRef = $state<ReturnType<typeof Editor>>();
+  const livePreview = $derived(editing && shownAs === "markdown" && !asSource);
+  function showPreview() {
+    // An image or a table cannot be drawn from unsaved text: the edit ends first (nothing is lost
+    // silently: unsaved changes ask to be saved).
+    if (editing && shownAs !== "markdown") {
+      if (dirty) return onerror("Save your changes (Ctrl+S) to see the preview");
+      editing = false;
+    }
+    asSource = false;
+    mode = "source";
+  }
   $effect(() => {
     void selected;
     asSource = false;
@@ -419,8 +433,12 @@
   onkeydown={(e) => {
     if (menu && e.key === "Escape") menu = null;
     if (!active) return;
-    // Ctrl+S outside the editor would open the browser's "Save page" dialog.
-    if (e.ctrlKey && e.key.toLowerCase() === "s" && !editing) e.preventDefault();
+    // Ctrl+S never opens the browser's "Save page" dialog; while editing it saves, wherever the focus is
+    // (the editor's own text handles it first and marks it handled).
+    if (e.ctrlKey && e.key.toLowerCase() === "s" && !e.defaultPrevented) {
+      e.preventDefault();
+      if (editing) editorRef?.saveNow();
+    }
     const backKey = e.altKey && !e.shiftKey && !e.ctrlKey && e.key === "ArrowLeft";
     const forwardKey = e.altKey && !e.shiftKey && !e.ctrlKey && e.key === "ArrowRight";
     if (backKey && trail.length) {
@@ -502,8 +520,8 @@
     </div>
     <div class="source-actions">
       {#if selected && previewable}<span class="view-toggle" role="group" aria-label="Show as"
-          ><button class:on={!asSource && !editing} aria-pressed={!asSource} title="Preview" onclick={() => ((asSource = false), (mode = "source"))}><Eye size={14} />Preview</button
-          ><button class:on={asSource || editing} aria-pressed={asSource} title="Source" onclick={() => ((asSource = true), (mode = "source"))}><Code2 size={14} />Source</button
+          ><button class:on={!asSource && (!editing || livePreview)} aria-pressed={!asSource && (!editing || livePreview)} title="Preview" onclick={showPreview}><Eye size={14} />Preview</button
+          ><button class:on={asSource || (editing && !livePreview)} aria-pressed={asSource || (editing && !livePreview)} title="Source" onclick={() => ((asSource = true), (mode = "source"))}><Code2 size={14} />Source</button
           ></span
         >{/if}
       {#if selected && shownAs === "markdown"}<button
@@ -608,21 +626,26 @@
               >
             </div>{/each}{/each}
       </div>
-    {:else if selected && editing}{#key selected}<Editor
-          path={selected}
-          startLine={line}
-          ondirty={(d) => (dirty = d)}
-          {onerror}
-          ondone={(saved) => {
-            editing = false;
-            dirty = false;
-            if (saved) {
-              version++;
-              void loadOutline();
-            }
-          }}
-          disk={myDisk}
-        />{/key}
+    {:else if selected && editing}{#key selected}<div class="edit-split" class:live={livePreview}>
+          <Editor
+            bind:this={editorRef}
+            path={selected}
+            startLine={line}
+            ondirty={(d) => (dirty = d)}
+            ontext={shownAs === "markdown" ? (t) => (draft = t) : undefined}
+            {onerror}
+            ondone={(saved) => {
+              editing = false;
+              dirty = false;
+              draft = null;
+              if (saved) {
+                version++;
+                void loadOutline();
+              }
+            }}
+            disk={myDisk}
+          />{#if livePreview && draft !== null}<MarkdownView path={selected} text={draft} onopen={(p, l) => openFile(p, l)} />{/if}
+        </div>{/key}
     {:else if selected && shownAs === "markdown" && !asSource}{#key selected + version}<MarkdownView path={selected} disk={myDisk} onopen={(p, l) => openFile(p, l)} />{/key}
     {:else if selected && shownAs !== "code" && !(previewable && asSource)}{#key selected}<MediaView path={selected} viewer={shownAs} version={diskVersion} />{/key}
     {:else if selected}{#key selected + version}<CodeViewer

@@ -38,6 +38,14 @@ const ext: Record<string, string> = {
   kotlin: "kt", php: "php", diff: "diff", svelte: "svelte", vue: "vue", xml: "xml", dockerfile: "dockerfile", makefile: "makefile", md: "md",
 };
 
+// Highlighted blocks by language and text: a live preview re-renders on every pause in typing, and
+// only the block being edited is new.
+const done = new Map<string, string>();
+function remember(key: string, html: string) {
+  done.set(key, html);
+  if (done.size > 400) done.delete(done.keys().next().value!);
+}
+
 /** Highlight every code block under root, all at once (a long README has dozens). */
 export async function highlightBlocks(root: ParentNode) {
   const jobs: Promise<void>[] = [];
@@ -46,11 +54,20 @@ export async function highlightBlocks(root: ParentNode) {
     const code = pre.querySelector("code");
     if (!e || !code || pre.dataset.done) continue;
     pre.dataset.done = "1";
+    const text = code.textContent || "",
+      key = e + "\u0000" + text,
+      hit = done.get(key);
+    code.classList.add("code-text");
+    if (hit !== undefined) {
+      code.innerHTML = hit;
+      continue;
+    }
     jobs.push(
-      api<{ lines: string[] }>("/api/highlight", { method: "POST", body: JSON.stringify({ path: "block." + e, text: code.textContent || "" }) })
+      api<{ lines: string[] }>("/api/highlight", { method: "POST", body: JSON.stringify({ path: "block." + e, text }) })
         .then((r) => {
-          code.classList.add("code-text");
-          code.innerHTML = r.lines.join("\n");
+          const html = r.lines.join("\n");
+          remember(key, html);
+          code.innerHTML = html;
         })
         .catch(() => {}),
     );
