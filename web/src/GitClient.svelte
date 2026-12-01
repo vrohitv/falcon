@@ -298,12 +298,9 @@
     } else if (op.request.action === "branch.create") {
       notice = "Created branch " + op.result;
       branchName = "";
-      if (switchAfterCreate) {
-        busy = false;
-        await refresh(false);
-        await action("branch.switch", { branch: op.result });
-        return;
-      }
+      // Switching to it is a second step, started once this one is fully done (the panel stays busy in
+      // between: no other button can slip in).
+      if (switchAfterCreate) followUp = { name: "branch.switch", extra: { branch: op.result } };
     } else if (op.request.action === "branch.switch") {
       notice = "Switched to " + op.result;
     } else if (/conflict/i.test(op.result || "")) {
@@ -349,9 +346,24 @@
   let serverRevision = "";
   let queue: Promise<void> = Promise.resolve();
   let pending = $state(0);
+  // The same file asked to move the same way while that request is still on its way: not sent again.
+  const inFlight = new Set<string>();
   function quick(name: "stage" | "unstage", paths: string[]) {
     if (!repoState || busy || !paths.length) return;
-    const set = new Set(paths);
+    // Only what this click actually moves: a second press of the same button (before the list on
+    // screen caught up) finds nothing left to move and sends nothing, instead of the same request again.
+    // (a conflicted file staged is marked resolved: it is always sent)
+    const moves = (f: GitFile) => !f.protected && (f.conflict ? name === "stage" : name === "stage" ? !!f.worktree : !!f.index);
+    const asked = new Set(paths);
+    const set = new Set(
+      repoState.files
+        .filter((f) => moves(f) && !inFlight.has(name + "\u0000" + f.path) && (asked.has(f.path) || paths.some((p) => f.path.startsWith(p + "/"))))
+        .map((f) => f.path),
+    );
+    if (!set.size) return;
+    paths = [...set];
+    const keys = paths.map((p) => name + "\u0000" + p);
+    for (const k of keys) inFlight.add(k);
     repoState = {
       ...repoState,
       files: repoState.files.map((f) => {
@@ -379,6 +391,7 @@
         error = (e as Error).message;
       } finally {
         pending--;
+        for (const k of keys) inFlight.delete(k);
       }
       // Only the last answer is shown: earlier ones would undo the clicks still on their way.
       if (pending === 0) {
@@ -397,6 +410,7 @@
       } else if (result?.seq) onchange(undefined, result.seq);
     });
   }
+  let followUp: { name: string; extra: { [key: string]: unknown } } | null = null;
   async function action(name: string, extra: { [key: string]: unknown } = {}, then = "") {
     if (!repoState || busy) return;
     // Staging still on its way goes first: a commit right after a click commits what was clicked.
@@ -429,6 +443,10 @@
       busy = false;
       doing = "";
     }
+    // (taken at once, with busy set again before anything else can run)
+    const next = followUp;
+    followUp = null;
+    if (ok && next) return void (await action(next.name, next.extra));
     // Commit & Push, Commit & Sync: the second step once the commit is in (publishing a new branch).
     if (ok && then) await action(then === "push" && !repoState?.upstream ? "publish" : then);
   }
