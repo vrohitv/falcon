@@ -64,7 +64,7 @@ w.writeframes(b"".join(struct.pack("<h", int(6000 * math.sin(i / 3))) for i in r
 shutil.copy(sys.argv[2], g / "assets/mono.woff2")
 (g / "assets/blob.bin").write_bytes(bytes(range(256)) * 4)
 (g / "page.html").write_text("<script>alert(1)</script><h1>hi</h1>\n")
-(g / "docs/guide.md").write_text("# Guide\n\n## Install\n\nRun make.\n")
+(g / "docs/guide.md").write_text("# Guide\n\n## Install\n\nRun make, then press Ctrl+\\` (a \\*literal\\* star).\n")
 (g / "README.md").write_text("""# Gamma
 
 [![badge](https://ci.example/b.svg)](https://ci.example) <img src="assets/logo.svg" width="40" alt="logo">

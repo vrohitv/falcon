@@ -2,9 +2,11 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 )
@@ -121,5 +123,63 @@ func TestGitRenameDeleteAndBinaryDiff(t *testing.T) {
 	diff, _, err := r.ClientDiff(ctx, "binary.bin", "working", "")
 	if err != nil || !strings.Contains(diff, "Binary files") {
 		t.Fatalf("binary diff: %q %v", diff, err)
+	}
+}
+
+// Many asking for the state at once share runs (at most two for any crowd), and nobody is answered with a
+// state from before they asked: a file written before a question is always in its answer.
+func TestConcurrentGitStatesShareRunsAndAreNeverStale(t *testing.T) {
+	r := fixture(t)
+	ctx := context.Background()
+	if _, err := r.GitState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.state.mu.Lock()
+	before := r.state.runs
+	r.state.mu.Unlock()
+	const askers = 24
+	var wg sync.WaitGroup
+	errs := make(chan error, askers)
+	for i := 0; i < askers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			name := fmt.Sprintf("new-%d.txt", i)
+			if err := os.WriteFile(filepath.Join(r.Path, name), []byte("x\n"), 0600); err != nil {
+				errs <- err
+				return
+			}
+			st, err := r.GitState(ctx)
+			if err != nil {
+				errs <- err
+				return
+			}
+			for _, f := range st.Files {
+				if f.Path == name {
+					return
+				}
+			}
+			errs <- fmt.Errorf("%s was written before asking but is not in the answer", name)
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	r.state.mu.Lock()
+	runs := r.state.runs - before
+	r.state.mu.Unlock()
+	if runs >= askers {
+		t.Fatalf("%d askers caused %d runs: nothing was shared", askers, runs)
+	}
+	// A question whose asker gives up does not break the run the others are waiting for.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := r.GitState(gone); err == nil {
+		t.Log("(the run finished before the cancellation was seen)")
+	}
+	if _, err := r.GitState(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

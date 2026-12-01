@@ -37,7 +37,8 @@ falcon ~/code/app ~/code/api      # then open http://127.0.0.1:7700
 
 **View every kind of file**
 - Markdown rendered (tables, task lists, highlighted code, images from the folder, links that open other
-  files); Preview and Source side by side in one click.
+  files); Preview and Source side by side in one click. Export as PDF prints the rendered document on
+  white paper (images, highlighted code, tables) through the browser's own "Save as PDF", offline.
 - Images with zoom and real size, SVG (shown safely, source a click away), PDF (the browser's own
   viewer), audio, video, font specimens, CSV/TSV as tables, and a clear card for any other binary.
 

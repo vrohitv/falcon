@@ -32,6 +32,7 @@ type Repository struct {
 		path string
 	}
 	mu      sync.Mutex
+	state   stateFlight
 	ignorer *Ignorer
 	// gogit is the kept-open go-git handle (see native).
 	gogit struct {

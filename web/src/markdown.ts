@@ -32,9 +32,13 @@ function slug(text: string) {
 
 function inline(text: string, o: RenderOptions): string {
   // Protect code spans first; everything else is escaped before formatting.
+  // Backslash escapes (\` \* \\ …) in the same left-to-right pass, so "Ctrl+\`" is a backtick, not the
+  // start of a code span, while a backslash inside a code span stays as written. An escaped character
+  // is held as its code point and put back last, after all formatting.
   const codes: string[] = [];
-  text = text.replace(/`([^`]+)`/g, (_, code: string) => {
-    codes.push(code);
+  text = text.replace(/`([^`]+)`|\\([!-/:-@[-`{-~])/g, (_, code: string | undefined, ch: string | undefined) => {
+    if (ch !== undefined) return `\u0002${ch.charCodeAt(0)}\u0002`;
+    codes.push(code!);
     return `\u0000${codes.length - 1}\u0000`;
   });
   const links: string[] = [];
@@ -76,7 +80,7 @@ function inline(text: string, o: RenderOptions): string {
     if (code === undefined) return whole;
     return `<code>${escape(code)}</code>`;
   });
-  return out;
+  return out.replace(/\u0002(\d+)\u0002/g, (_, c) => escape(String.fromCharCode(Number(c))));
 }
 
 function attr(attrs: string, name: string) {

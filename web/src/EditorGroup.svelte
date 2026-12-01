@@ -34,6 +34,7 @@
     Code2,
     Columns2,
     Rows2,
+    FileDown,
   } from "@lucide/svelte";
 
   export type GroupState = { tabs: string[]; selected: string };
@@ -504,6 +505,16 @@
           ><button class:on={!asSource && !editing} aria-pressed={!asSource} title="Preview" onclick={() => ((asSource = false), (mode = "source"))}><Eye size={14} />Preview</button
           ><button class:on={asSource || editing} aria-pressed={asSource} title="Source" onclick={() => ((asSource = true), (mode = "source"))}><Code2 size={14} />Source</button
           ></span
+        >{/if}
+      {#if selected && shownAs === "markdown"}<button
+          class="icon-button"
+          title="Export as PDF"
+          aria-label="Export as PDF"
+          onclick={() => {
+            const path = selected;
+            // (loaded on first use: most sessions never print)
+            void import("./print").then((m) => m.printMarkdown(path)).catch((e) => onerror((e as Error).message));
+          }}><FileDown size={15} /></button
         >{/if}
       {#if selected && textual && !external}<button
           class="icon-button"

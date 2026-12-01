@@ -276,7 +276,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
 			if acceptsGzip(r) && !strings.HasSuffix(r.URL.Path, "/ws") {
-				w = &gzipJSON{ResponseWriter: w}
+				gz := &gzipJSON{ResponseWriter: w}
+				defer gz.finish()
+				w = gz
 			}
 			if r.URL.Path != "/api/login" && s.Token != "" {
 				token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")

@@ -296,7 +296,10 @@
     const back = () => {
       const at = parse();
       if ((repo?.id || "") !== at.id) void enter(at.id, false, at.path, at.line);
-      else if (at.path && at.path !== location.path) code?.openFile(at.path, at.line);
+      // Every history step is a place to go, the open file's other lines included (Back between two places
+      // in one file, a #file:line link to the open file). (Falcon's own address updates replace the entry,
+      // which fires no popstate, so this never loops.)
+      else if (at.path) code?.openFile(at.path, at.line);
     };
     const focus = () => document.visibilityState === "visible" && void refreshSummary();
     window.addEventListener("popstate", back);

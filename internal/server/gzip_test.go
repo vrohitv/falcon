@@ -54,3 +54,19 @@ func TestUIFilesAreServedCompressed(t *testing.T) {
 		t.Fatalf("%d %v %d", w.Code, w.Header(), w.Body.Len())
 	}
 }
+
+// A revalidated file is "304 Not Modified", not an empty 200: the browser keeps its copy. (Answers to
+// /api/ go through the compressing writer, which used to hold a status back until a body that a 304
+// never has, so an image shown a second time came back empty and broken.)
+func TestRevalidatedRawFileIsNotModified(t *testing.T) {
+	h := newHarness(t, "")
+	path := "/api/r/" + h.a.ID + "/raw?path=docs/readme.md"
+	first := h.do("GET", path, "", "Accept-Encoding", "gzip")
+	if first.Code != http.StatusOK || first.Body.String() != "Alpha docs\n" {
+		t.Fatalf("%d %q", first.Code, first.Body.String())
+	}
+	again := h.do("GET", path, "", "Accept-Encoding", "gzip", "If-Modified-Since", first.Header().Get("Last-Modified"))
+	if again.Code != http.StatusNotModified {
+		t.Fatalf("revalidation answered %d with %d bytes", again.Code, again.Body.Len())
+	}
+}

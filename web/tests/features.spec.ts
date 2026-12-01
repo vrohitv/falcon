@@ -53,6 +53,51 @@ test.describe("viewers", () => {
     await doc.getByRole("link", { name: "guide" }).click();
     await expect(page).toHaveURL(/#docs\/guide\.md/);
     await expect(page.locator(".markdown-doc h1")).toHaveText("Guide");
+    // Backslash escapes are the characters themselves, not code or emphasis.
+    await expect(page.locator(".markdown-doc p")).toHaveText("Run make, then press Ctrl+` (a *literal* star).");
+    done();
+  });
+
+  test("Markdown exports to PDF: the document on paper, images and highlighting in, then a real PDF", async ({ page, browser }) => {
+    const done = watch(page);
+    // The print dialog cannot be driven: print() records the document it was asked to print instead.
+    await page.addInitScript(() => {
+      window.print = function (this: Window) {
+        const d = this.document;
+        (window.top as any).__printed = {
+          title: d.title,
+          theme: d.documentElement.dataset.theme,
+          html: d.documentElement.outerHTML,
+          images: [...d.images].map((i) => [i.alt, i.naturalWidth]),
+          text: d.body.innerText,
+        };
+      };
+    });
+    const id = await gammaID(page);
+    await page.goto(`/r/${id}/#README.md`);
+    await expect(page.locator(".markdown-doc h1")).toHaveText("Gamma");
+    // From Source as well as Preview: it prints the document, not the screen.
+    await page.getByRole("button", { name: "Source", exact: true }).click();
+    await page.getByRole("button", { name: "Export as PDF" }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__printed?.title)).toBe("README");
+    const printed = await page.evaluate(() => (window as any).__printed);
+    expect(printed.theme).toBe("light");
+    expect(printed.text).toContain("Gamma");
+    expect(printed.text).toContain("Lists");
+    // The folder's image loaded before printing.
+    expect(printed.images).toContainEqual(["picture", 64]);
+    // Nothing scripted rides along, and the frame goes away afterwards.
+    expect(printed.html).not.toMatch(/<script/i);
+    await expect(page.locator("iframe.print-frame")).toHaveCount(0);
+    // That document, its code highlighted, typesets as a real PDF.
+    const paper = await browser.newPage();
+    await paper.goto(page.url().split("#")[0]);
+    await paper.setContent(printed.html, { waitUntil: "load" });
+    await expect(paper.locator("pre.md-code code .k").first()).toHaveText("func");
+    const pdf = await paper.pdf({ format: "A4" });
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.length).toBeGreaterThan(5000);
+    await paper.close();
     done();
   });
 

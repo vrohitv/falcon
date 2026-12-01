@@ -197,7 +197,9 @@
   }
   /** Goes to a line of this file without reloading it, selecting a match there if given. */
   export function revealAt(line: number, sel: { col: number; len: number } | null = null) {
-    if (!meta) return;
+    // Still loading: kept, and gone to once the file is here (the last one asked for wins). Dropped, a
+    // quick second jump in the same file was lost and the viewer went to the first line asked for.
+    if (!meta) return void (wanted = { line, sel });
     if (sel) selectRange({ line, col: sel.col }, { line, col: sel.col + sel.len });
     else go(line);
   }
@@ -738,9 +740,10 @@
       if (pending.get(chunk) === mine) pending.delete(chunk);
     }
   }
-  let first = true;
+  let first = true,
+    wanted: { line: number; sel: { col: number; len: number } | null } | null = null;
   async function reload() {
-    generation++;
+    const gen = ++generation;
     problems = [];
     hoverCard = null;
     controller.abort();
@@ -755,7 +758,13 @@
     caretPos = { line: 1, col: 0 };
     selectionLabel = "";
     await load(0);
-    if (first && restore) {
+    // A newer reload took over while this one waited (it places the view), or the viewer was closed.
+    if (destroyed || gen !== generation) return;
+    if (wanted && meta) {
+      const w = wanted;
+      wanted = null;
+      revealAt(w.line, w.sel);
+    } else if (first && restore) {
       // Back to a tab: the same place, caret and selection.
       viewport.scrollTop = restore.top;
       viewport.scrollLeft = restore.left;
@@ -774,6 +783,7 @@
   async function refresh() {
     const top = viewport.scrollTop;
     await reload();
+    if (destroyed) return;
     viewport.scrollTop = top;
     schedule();
     updated++;
@@ -783,7 +793,7 @@
       void refresh();
   });
   function go(line: number) {
-    if (!meta) return;
+    if (!meta || !viewport) return;
     current = Math.max(1, Math.min(line, meta.total));
     caretPos = { line: current, col: 0 };
     anchorPos = null;

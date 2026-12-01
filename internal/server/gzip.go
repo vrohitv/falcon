@@ -58,6 +58,15 @@ func (g *gzipJSON) flushHeader() {
 	}
 }
 
+// finish sends a status still held back: an answer with no body (304 Not Modified, 204) never reaches
+// Write, and without this the server would send 200.
+func (g *gzipJSON) finish() {
+	if !g.decided {
+		g.decided = true
+		g.flushHeader()
+	}
+}
+
 // Flush passes through, for streams.
 func (g *gzipJSON) Flush() {
 	if !g.decided {

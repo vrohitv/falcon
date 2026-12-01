@@ -121,9 +121,64 @@ func (r *Repository) clientGitWith(ctx context.Context, owner bool, index string
 	return string(out), nil
 }
 func (r *Repository) GitState(ctx context.Context) (GitState, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.gitState(ctx)
+	// Asked by every open tab and after every change, often at once; a big tree's status takes tens of
+	// milliseconds and holds the folder's lock, so concurrent askers used to wait in a line, one full
+	// status each. Now they share: an asker arriving while a status runs waits for the *next* run, which
+	// starts after it arrived, so every answer still reflects the tree as it was at or after the question.
+	// However many ask at once, at most two runs.
+	f := &r.state
+	f.mu.Lock()
+	c := f.next
+	if c == nil {
+		c = &stateCall{done: make(chan struct{})}
+		f.next = c
+	}
+	if !f.running {
+		f.running = true
+		f.next = nil
+		// Detached from this asker: the others sharing the run must not fail if it goes away.
+		go r.runStates(context.WithoutCancel(ctx), c)
+	}
+	f.mu.Unlock()
+	select {
+	case <-c.done:
+		return c.state, c.err
+	case <-ctx.Done():
+		return GitState{}, ctx.Err()
+	}
+}
+
+// stateFlight is GitState's sharing: the run going on, and the one that askers arriving now will get.
+type stateFlight struct {
+	mu      sync.Mutex
+	running bool
+	next    *stateCall
+	runs    int // (for the tests)
+}
+type stateCall struct {
+	done  chan struct{}
+	state GitState
+	err   error
+}
+
+func (r *Repository) runStates(ctx context.Context, c *stateCall) {
+	for c != nil {
+		// (a hung git must not keep everyone who asks after it waiting for ever)
+		run, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		r.mu.Lock()
+		c.state, c.err = r.gitState(run)
+		r.mu.Unlock()
+		cancel()
+		r.state.mu.Lock()
+		r.state.runs++
+		close(c.done)
+		c = r.state.next
+		r.state.next = nil
+		if c == nil {
+			r.state.running = false
+		}
+		r.state.mu.Unlock()
+	}
 }
 func (r *Repository) gitState(ctx context.Context) (GitState, error) {
 	state := GitState{Files: []GitFile{}, Branches: []GitBranch{}, Remotes: []GitRemote{}, RemoteBranches: []string{}, Stashes: []GitStash{}}
