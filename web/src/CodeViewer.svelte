@@ -4,7 +4,7 @@
   // hovers and problems are drawn over them.
   import { onMount } from "svelte";
   import { api, apiURL } from "./api";
-  import { CHUNK, cachedWindow, codeWindow, type CodeWindow as Window } from "./filecache";
+  import { CHUNK, cachedWindow, codeWindow, shapeOf, type CodeWindow as Window } from "./filecache";
   import {
     definitions,
     hoverAt,
@@ -624,7 +624,94 @@
   // The lines on screen (and a margin either side) are the only ones in the page. Rows already there are
   // kept and brought up to date in place, so scrolling only adds and removes rows at the edges, and a
   // row's text is only rewritten when it changed (a window arriving, or refined).
-  const rowCache = new Map<number, { row: HTMLElement; gutter: HTMLElement; code: HTMLElement; html: string | null }>();
+  const rowCache = new Map<number, { row: HTMLElement; gutter: HTMLElement; code: HTMLElement; html: string | null; g?: number; ga?: number }>();
+
+  // Indent guides, as in VS Code: a thin line at each indentation level a line sits under (blank lines
+  // carry on the guides around them), and the guide of the block holding the caret brighter. They come
+  // from the file's shape (indent and length of every line, which the minimap uses too), so they cost
+  // one shared request and nothing per keystroke or scroll beyond a little arithmetic.
+  let shape: Uint8Array | null = null,
+    shapeKey = "",
+    unit = 4;
+  $effect(() => {
+    const m = meta;
+    if (!m) return;
+    const key = path + "\u0000" + m.hash;
+    if (key === shapeKey) return;
+    shapeKey = key;
+    shapeOf(path, m.hash)
+      .then((b) => {
+        if (shapeKey !== key) return;
+        shape = b;
+        unit = indentUnit(b);
+        rows?.style.setProperty("--unit", String(unit));
+        active = null;
+        schedule();
+      })
+      .catch(() => {});
+  });
+  /** The file's indentation step: the most common increase from one line to a deeper next one. */
+  function indentUnit(b: Uint8Array) {
+    const count = new Map<number, number>();
+    let prev = -1;
+    for (let i = 0; i < b.length / 2 && i < 20000; i++) {
+      if (!b[i * 2 + 1]) continue;
+      const d = b[i * 2] - prev;
+      if (prev >= 0 && d > 0 && d <= 8) count.set(d, (count.get(d) || 0) + 1);
+      prev = b[i * 2];
+    }
+    let best = 4,
+      most = 0;
+    for (const [d, n] of count) if (n > most || (n === most && d > best)) [best, most] = [d, n];
+    return best;
+  }
+  /** Line i's (0-based) guide depth: its indent in steps; a blank line takes the lesser of its neighbours'. */
+  function depthAt(i: number): number {
+    if (!shape || i < 0 || i * 2 >= shape.length) return 0;
+    if (shape[i * 2 + 1]) return Math.floor(shape[i * 2] / unit);
+    let above = 0,
+      below = 0;
+    for (let j = i - 1; j >= 0 && i - j < 2000; j--)
+      if (shape[j * 2 + 1]) {
+        above = shape[j * 2];
+        break;
+      }
+    for (let j = i + 1; j * 2 < shape.length && j - i < 2000; j++)
+      if (shape[j * 2 + 1]) {
+        below = shape[j * 2];
+        break;
+      }
+    // (a blank line inside a block keeps the block's guides, but not the deeper ones of a line below it)
+    return Math.floor(Math.min(above, below) / unit);
+  }
+  // The active guide: the block the caret is in (on a block's first line, the block it opens).
+  let active: { line: number; level: number; from: number; to: number } | null = null;
+  function activeGuide(line: number) {
+    if (active && active.line === line) return active;
+    const n = shape ? shape.length / 2 : 0;
+    let i = line - 1,
+      level = depthAt(i);
+    for (let j = i + 1; j < n && j - i < 2000; j++)
+      if (shape![j * 2 + 1]) {
+        if (Math.floor(shape![j * 2] / unit) > level) {
+          level = Math.floor(shape![j * 2] / unit);
+          i = j;
+        }
+        break;
+      }
+    let from = i,
+      to = i;
+    if (level > 0) {
+      while (from > 0 && line - from < 5000 && depthAt(from - 1) >= level) from--;
+      while (to < n - 1 && to - line < 5000 && depthAt(to + 1) >= level) to++;
+    }
+    active = { line, level, from: from + 1, to: to + 1 };
+    return active;
+  }
+  $effect(() => {
+    void caretPos.line;
+    schedule();
+  });
   function rowFor(line: number) {
     let r = rowCache.get(line);
     if (!r) {
@@ -658,6 +745,7 @@
     for (let w = wantFrom; w <= wantTo; w++) void load(w);
     for (const line of rowCache.keys()) if (line <= from || line > to) rowCache.delete(line);
     const list: HTMLElement[] = [];
+    const guide = shape ? activeGuide(caretPos.line) : null;
     for (let line = from + 1; line <= to; line++) {
       const r = rowFor(line);
       const lines = chunks.get(Math.floor((line - 1) / CHUNK));
@@ -669,12 +757,26 @@
       // Not loaded yet: its text is unknown, not empty (selection must not clamp to it).
       if (html === null) r.row.dataset.pending = "1";
       else delete r.row.dataset.pending;
+      // Guides: how many, and which one (if any) is the caret's block.
+      const g = shape ? depthAt(line - 1) : 0;
+      if (g !== r.g) {
+        r.g = g;
+        if (g) r.code.style.setProperty("--g", String(g));
+        else r.code.style.removeProperty("--g");
+      }
+      const ga = guide && guide.level > 0 && line >= guide.from && line <= guide.to && g >= guide.level ? guide.level : 0;
+      if (ga !== r.ga) {
+        r.ga = ga;
+        if (ga) r.code.style.setProperty("--ga", String(ga - 1));
+        else r.code.style.removeProperty("--ga");
+      }
       const marks = byLine.get(line);
-      r.row.className = "code-row" + (line === current ? " current" : "") + (marks ? " has-" + marks[0].severity : "");
+      r.row.className = "code-row" + (line === current ? " current" : "") + (marks ? " has-" + marks[0].severity : "") + (g ? " guided" : "") + (ga ? " guide-active" : "");
       r.gutter.title = marks ? marks.map((d) => `${d.severity}: ${d.message}`).join("\n") : "";
       list.push(r.row);
     }
     rows.style.transform = `translateY(${from * LH}px)`;
+    rows.style.setProperty("--unit", String(unit));
     rows.replaceChildren(...list);
     squiggle(from + 1, to);
     drawOccurrences();
@@ -2147,6 +2249,29 @@
   }
   :global(.code-row.current) {
     background: var(--surface-raised);
+  }
+  /* Indent guides: one line per level (--g levels of --unit columns), drawn over the indentation (no
+     text there), the caret's block's guide brighter. They take no space and are not text. */
+  :global(.code-row .code-text) {
+    position: relative;
+  }
+  :global(.code-row.guided .code-text::before),
+  :global(.code-row.guide-active .code-text::after) {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    pointer-events: none;
+  }
+  :global(.code-row.guided .code-text::before) {
+    width: calc(var(--g) * var(--unit, 4) * 1ch);
+    background: linear-gradient(to right, var(--indent-guide) 0 1px, transparent 1px) 0 0 / calc(var(--unit, 4) * 1ch) 100% repeat-x;
+  }
+  :global(.code-row.guide-active .code-text::after) {
+    left: calc(var(--ga) * var(--unit, 4) * 1ch);
+    width: 1px;
+    background: var(--indent-guide-active);
   }
   /* The selection: painted over the text (the Highlight API), the line break of each fully crossed
      line as a small block, and whole rows where the Highlight API is missing. */

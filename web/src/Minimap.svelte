@@ -3,7 +3,7 @@
   // costs nothing to draw however long the file is), with the visible region as a box, and problems,
   // find matches and the caret's line marked. Click or drag to scroll. A long file is shown whole: each
   // pixel row stands for several lines (the longest of them).
-  import { api } from "./api";
+  import { shapeOf } from "./filecache";
   let {
     path,
     hash,
@@ -34,11 +34,8 @@
     if (!hash || key === loadedFor) return;
     loadedFor = key;
     try {
-      const r = await api<{ hash: string; shape: string }>("/api/code/shape?path=" + encodeURIComponent(path));
+      const bytes = await shapeOf(path, hash);
       if (loadedFor !== key) return;
-      const bin = atob(r.shape);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       shape = bytes;
       draw();
     } catch {

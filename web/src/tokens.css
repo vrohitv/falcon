@@ -213,3 +213,8 @@
     --syn-attribute: #4d7a2a;
   }
 }
+/* Indent guides in code: from the text colour, so both themes have them at the same weight. */
+:root {
+  --indent-guide: color-mix(in srgb, var(--text) 13%, transparent);
+  --indent-guide-active: color-mix(in srgb, var(--text) 42%, transparent);
+}

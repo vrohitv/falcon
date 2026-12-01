@@ -143,3 +143,24 @@ export function resetCaches() {
   latest.clear();
   used = 0;
 }
+
+// A file's shape (two bytes a line: indent and length in columns, tabs as 4), for the minimap and the
+// indent guides: fetched once per version, shared by both.
+const shapes = new Map<string, Promise<Uint8Array>>();
+export function shapeOf(path: string, hash: string): Promise<Uint8Array> {
+  const key = path + "\u0000" + hash;
+  let p = shapes.get(key);
+  if (!p) {
+    p = api<{ hash: string; shape: string }>("/api/code/shape?path=" + encodeURIComponent(path)).then((r) => {
+      const bin = atob(r.shape);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    });
+    p.catch(() => shapes.delete(key));
+    shapes.set(key, p);
+    // A few files' shapes are kept (a 100,000-line file's is 200 KB).
+    if (shapes.size > 12) shapes.delete(shapes.keys().next().value!);
+  }
+  return p;
+}
