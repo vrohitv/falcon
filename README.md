@@ -180,6 +180,43 @@ through the text index (0.4 s without it). On a few-hundred-file repository sear
 Indexes of folders not used for 30 minutes are released from memory; removing a folder deletes them. The symbol index builds in about a second and loads in about 0.3 s after a restart.
 Large JSON answers and the UI are sent compressed.
 
+## Dependencies
+
+Kept few on purpose: each one does something that would be large to write and maintain. Everything
+is compiled into the one binary, and nothing is fetched at run time. At run time Falcon needs only
+`git` on the PATH (language servers are optional and are the ones you already installed).
+
+**Go** (`go.mod`): six direct dependencies.
+
+| Module | Used for |
+|---|---|
+| `github.com/alecthomas/chroma/v2` | syntax highlighting (`internal/ide`) |
+| `github.com/go-git/go-git/v5` | reading history, objects and `.gitignore` without starting `git` (`internal/repository`) |
+| `github.com/fsnotify/fsnotify` | watching `.git` and open files on every system, and whole folders on macOS and Linux (`internal/server`, `internal/treewatch`) |
+| `github.com/coder/websocket` | the page's one live connection: Git and file events, terminals (`internal/server/socket.go`) |
+| `github.com/creack/pty` | terminals on macOS and Linux (`internal/term`); Windows uses ConPTY directly |
+| `golang.org/x/sys` | Windows system calls: ConPTY, folder watching, resolving junctions |
+
+Indirect: `dlclark/regexp2` comes with Chroma. The rest come with go-git: `ProtonMail/go-crypto`,
+`cloudflare/circl`, `golang.org/x/crypto`, `golang.org/x/net`, `go-git/go-billy`, `go-git/gcfg`,
+`pjbgf/sha1cd`, `emirpasic/gods`, `golang/groupcache`, `sergi/go-diff`, `cyphar/filepath-securejoin`,
+`dario.cat/mergo`, `jbenet/go-context`, `kevinburke/ssh_config`, `skeema/knownhosts`,
+`xanzy/ssh-agent`, `Microsoft/go-winio` and `gopkg.in/warnings.v0`. Most of them belong to go-git's
+network transports (SSH, HTTP), which Falcon does not use: pushing and fetching run `git`.
+
+**Web** (`web/package.json`), bundled into the UI at build time:
+
+| Package | Used for |
+|---|---|
+| `svelte` | the UI framework (compiled away; no runtime virtual DOM) |
+| `@xterm/xterm` and its addons `addon-fit`, `addon-search`, `addon-unicode11`, `addon-webgl` | the terminal panel (loaded only when a terminal is opened) |
+| `@lucide/svelte` | toolbar icons (only the icons used are bundled) |
+| `@fontsource/ibm-plex-sans`, `@fontsource/jetbrains-mono` | the UI and code fonts, served by Falcon |
+
+Development only, not in the binary: `vite` and `@sveltejs/vite-plugin-svelte` (build), `typescript`
+and `svelte-check` (type checks), `@playwright/test` (browser tests). The file icons (VS Code's Seti
+font) and the Markdown renderer are part of Falcon's own source.
+
 ## Tests
 
 ```sh
