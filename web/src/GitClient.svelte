@@ -11,6 +11,7 @@
   } from "./git";
   import GitDiff from "./GitDiff.svelte";
   import FileTree from "./FileTree.svelte";
+  import Resizer from "./Resizer.svelte";
   import FileIcon from "./FileIcon.svelte";
   import type { TreeFile } from "./file-tree";
   import {
@@ -50,6 +51,7 @@
     onopen: (path: string) => void;
     onchange: (state?: GitState, seq?: number) => void;
   } = $props();
+  let sidebarEl = $state<HTMLElement>();
   let repoState = $state<GitState | null>(null),
     tab = $state<"changes" | "history" | "branches" | "stashes">("changes");
   // What a running action is doing, for the toolbar ("Pushing…").
@@ -635,7 +637,8 @@
       {#if repoState.operation !== "BISECT_LOG"}<button class="button small-button" disabled={busy} onclick={abortOperation}>Abort</button>{/if}
     </div>{/if}
   <div class="git-layout">
-    <aside class="git-sidebar">
+    <aside class="git-sidebar" bind:this={sidebarEl}>
+      <Resizer target={sidebarEl} side="right" key="falcon.gitSidebarWidth" min={220} max={640} label="Resize Source Control sidebar" />
       <div class="git-tabs" role="tablist" aria-label="Source Control sections">
         {#each [{ id: "changes", label: "Changes", count: repoState?.files.length || 0 }, { id: "history", label: "History", count: 0 }, { id: "branches", label: "Branches", count: 0 }, { id: "stashes", label: "Stashes", count: repoState?.stashes?.length || 0 }] as item}
           <button
@@ -648,7 +651,7 @@
           >
         {/each}
       </div>
-      <div class="git-sidebar-body">
+      <div class="git-sidebar-body" class:changes={tab === "changes"}>
         {#if tab === "changes"}
           <form
             class="git-commit-form"
@@ -736,6 +739,9 @@
                 bind:value={fileFilter}
               />
             </div>{/if}
+          <!-- The groups share the height left under the commit box: each as tall as its files, all
+               shrinking together (each scrolling) when there are more than fit. -->
+          <div class="git-groups">
           {#if loading}<p class="git-hint">Reading repository…</p>
           {:else if repoState?.clean}<div class="git-clean">
               <Check size={22} /><strong>Working tree clean</strong>
@@ -743,7 +749,7 @@
             </div>
           {:else}
             {#each [{ title: "Merge conflicts", files: conflicts, area: "working" }, { title: "Staged changes", files: staged, area: "staged" }, { title: "Changes", files: working, area: "working" }] as group}
-              {#if group.files.length}
+              {#if group.files.length}<section class="git-group" aria-label={group.title}>
                 <div class="git-group-heading">
                   <span>{group.title}</span><span class="git-count"
                     >{group.files.length}</span
@@ -792,7 +798,8 @@
                     void loadDiff(path, group.area as "working" | "staged");
                   }}
                   onaction={(paths) => quick(group.area === "staged" ? "unstage" : "stage", paths)}
-                />
+                  share
+                /></section>
               {/if}
             {/each}
             {#if repoState?.files.some((f) => f.protected)}<p class="git-hint">
@@ -800,6 +807,7 @@
                 unavailable here.
               </p>{/if}
           {/if}
+          </div>
         {:else if tab === "history"}
           <div class="git-group-heading">
             <History size={13} /><span>History</span><span class="git-count">{graph.commits.length}{graph.next >= 0 ? "+" : ""}</span>

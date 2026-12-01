@@ -53,6 +53,7 @@
   overflow: hidden;
 }
 .git-sidebar {
+  position: relative;
   width: 290px;
   min-width: 235px;
   flex-shrink: 0;
@@ -83,6 +84,36 @@
   min-height: 0;
   overflow: auto;
   padding-bottom: 16px;
+}
+/* Changes: the commit box at the top, the groups sharing all the height below it. */
+.git-sidebar-body.changes {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.git-sidebar-body.changes > :not(.git-groups) {
+  flex-shrink: 0;
+}
+.git-groups {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* (a window too short for every group's few rows scrolls as a whole) */
+  overflow: auto;
+}
+.git-group {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.git-group:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+.git-group > .git-group-heading {
+  flex-shrink: 0;
 }
 .git-commit-form,
 .git-branch-form {
@@ -144,9 +175,14 @@
   color: var(--muted);
   text-transform: uppercase;
   border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+/* The heading's buttons sit together at its right (not one of them floating in the middle). */
+.git-group-heading > .git-count {
+  margin-right: auto;
 }
 .git-group-heading > .icon-button {
-  margin-left: auto;
+  margin-left: 0;
 }
 .git-count {
   font: 10px var(--font-mono);

@@ -19,6 +19,7 @@
     filter = "",
     storageKey = "",
     fill = false,
+    share = false,
     maxHeight = 336,
     action = "",
     disabled = false,
@@ -36,6 +37,9 @@
     filter?: string;
     storageKey?: string;
     fill?: boolean;
+    /** One of several lists sharing a column (Source Control's groups): as tall as its rows, shrinking
+     * with the others when the column is short, never below a few rows. */
+    share?: boolean;
     maxHeight?: number;
     action?: "Stage" | "Unstage" | "Resolve" | "";
     disabled?: boolean;
@@ -268,7 +272,7 @@
   });
 </script>
 
-<div class="file-tree" class:fill>
+<div class="file-tree" class:fill class:share style:--rows-height={share ? Math.max(rowHeight, rows.length * rowHeight) + "px" : null}>
   {#if hasFolders}<div class="file-tree-controls">
       <span
         >{onexpand && !searching
@@ -293,7 +297,7 @@
     aria-label={label}
     onkeydown={keyboard}
     onscroll={scroll}
-    style:height={fill
+    style:height={fill || share
       ? undefined
       : Math.min(Math.max(rowHeight, rows.length * rowHeight), maxHeight) +
         "px"}
@@ -457,6 +461,15 @@
   }
   .fill .file-tree-viewport {
     flex: 1;
+  }
+  .file-tree.share {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  .share .file-tree-viewport {
+    flex: 0 1 auto;
+    height: var(--rows-height);
+    min-height: min(var(--rows-height), 112px);
   }
   .file-tree-spacer {
     position: relative;

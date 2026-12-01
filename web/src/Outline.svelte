@@ -5,6 +5,7 @@
   // ones. A click goes there.
   import { tick } from "svelte";
   import { ChevronRight, PanelRightClose, Search, X } from "@lucide/svelte";
+  import Resizer from "./Resizer.svelte";
 
   type Symbol = { name: string; kind: string; line: number };
   type Row = { name: string; prefix: string; kind: string; line: number; depth: number; parent: number; children: number; index: number };
@@ -26,7 +27,8 @@
 
   let filter = $state(""),
     folded = $state(new Set<number>()),
-    list = $state<HTMLElement>();
+    list = $state<HTMLElement>(),
+    panel = $state<HTMLElement>();
 
   // The tree. A heading's parent is the nearest heading above it of a higher level; a Go method
   // ("Repo.Open") goes under its type when the type is declared in the file.
@@ -121,7 +123,8 @@
   const icon = (kind: string) => glyph[kind] ?? ["•", "fn"];
 </script>
 
-<aside class="outline" aria-label="Outline">
+<aside class="outline" aria-label="Outline" bind:this={panel}>
+  <Resizer target={panel} side="left" key="falcon.outlineWidth" min={180} max={560} label="Resize outline" />
   <header>
     <span class="title">{doc ? "On this page" : "Outline"}</span>
     {#if items.length}<span class="count">{items.length}</span>{/if}
@@ -155,6 +158,7 @@
 
 <style>
   .outline {
+    position: relative;
     width: 248px;
     flex-shrink: 0;
     display: flex;
