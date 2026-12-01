@@ -1,12 +1,13 @@
 // What a file is, for which viewer opens it (file icons come from the Seti table, seti-icons.ts), and a
 // folder's icon. Pure data: no network, no assets.
 
-export type Viewer = "code" | "markdown" | "image" | "svg" | "pdf" | "video" | "audio" | "table" | "font" | "binary";
+export type Viewer = "code" | "markdown" | "image" | "svg" | "pdf" | "video" | "audio" | "table" | "json" | "font" | "binary";
 
 const viewers: Record<string, Viewer> = {};
 const set = (viewer: Viewer, exts: string) => exts.split(" ").forEach((e) => (viewers[e] = viewer));
 set("markdown", "md markdown mdx");
 set("table", "csv tsv");
+set("json", "json jsonc");
 set("image", "png jpg jpeg gif webp avif bmp ico");
 set("svg", "svg");
 set("pdf", "pdf");

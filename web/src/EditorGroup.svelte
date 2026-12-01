@@ -11,6 +11,7 @@
   import FileIcon from "./FileIcon.svelte";
   import MarkdownView from "./MarkdownView.svelte";
   import Outline from "./Outline.svelte";
+  import JsonView from "./JsonView.svelte";
   import MediaView from "./MediaView.svelte";
   import { kindOf } from "./file-kind";
   import { definitions, isExternal, lspStateFor, lspStatus, lspUsable, type CallItem } from "./definition";
@@ -146,6 +147,8 @@
       pendingAnchor = "";
       return;
     }
+    // A line of the JSON file whose tree is showing: the text, at that line.
+    if (path === selected && shownAs === "json" && !asSource && at > 1 && !fromTab) asSource = true;
     const showing = viewer && mode === "source" && !editing;
     if (path === selected && showing) {
       // The file already on screen: its tab does nothing; a line in it is gone to without reloading.
@@ -422,7 +425,7 @@
   const crumbs = $derived(selected ? (external ? selected.split("/").slice(2) : selected.split("/")) : []);
   // How the open file is shown: its viewer (Markdown, image, PDF, …), or as text when asked.
   const shownAs = $derived(selected ? kindOf(selected).viewer : "code");
-  const previewable = $derived(shownAs === "markdown" || shownAs === "svg" || shownAs === "table");
+  const previewable = $derived(shownAs === "markdown" || shownAs === "svg" || shownAs === "table" || shownAs === "json");
   const textual = $derived(shownAs === "code" || previewable);
   let asSource = $state(false);
   // Editing Markdown with Preview on: the editor and a live preview of the unsaved text side by side.
@@ -441,7 +444,9 @@
   }
   $effect(() => {
     void selected;
-    asSource = false;
+    // A JSON file opens as its tree, unless a line of it was asked for (a search result, a link to a
+    // line): that is in the text.
+    asSource = untrack(() => shownAs === "json" && line > 1);
   });
   const diskVersion = $derived(disk && disk.path === selected ? disk.n : 0);
   // Only the open file's disk events reach its viewer.
@@ -682,6 +687,7 @@
           />{#if livePreview && draft !== null}<MarkdownView path={selected} text={draft} onopen={openFromDoc} />{/if}
         </div>{/key}
     {:else if selected && shownAs === "markdown" && !asSource}{#key selected + version}<MarkdownView bind:this={mdView} path={selected} disk={myDisk} startLine={line} anchor={anchorAt} onopen={openFromDoc} onheading={(l) => (readingLine = l)} />{/key}
+    {:else if selected && shownAs === "json" && !asSource}{#key selected}<JsonView path={selected} disk={myDisk} onsource={() => (asSource = true)} />{/key}
     {:else if selected && shownAs !== "code" && !(previewable && asSource)}{#key selected}<MediaView path={selected} viewer={shownAs} version={diskVersion} />{/key}
     {:else if selected}{#key selected + version}<CodeViewer
           bind:this={viewer}
