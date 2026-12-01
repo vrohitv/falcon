@@ -10,6 +10,7 @@
   import Editor from "./Editor.svelte";
   import FileIcon from "./FileIcon.svelte";
   import MarkdownView from "./MarkdownView.svelte";
+  import Outline from "./Outline.svelte";
   import MediaView from "./MediaView.svelte";
   import { kindOf } from "./file-kind";
   import { definitions, isExternal, lspStateFor, lspStatus, lspUsable, type CallItem } from "./definition";
@@ -24,7 +25,6 @@
     FolderOpen,
     ChevronRight,
     GitCompare,
-    PanelRightClose,
     ListTree,
     X,
     Pencil,
@@ -100,7 +100,8 @@
     loading = $state(false),
     editing = $state(false),
     dirty = $state(false);
-  let cursor = { line: 0, character: 0, hash: "" };
+  // (reactive: the outline marks the declaration the caret is in)
+  let cursor = $state({ line: 0, character: 0, hash: "" });
   $effect(() => onstate({ tabs: [...tabs], selected }));
   $effect(() => ondirty?.(editing && dirty));
 
@@ -170,6 +171,9 @@
   }
 
   // A link from one Markdown document to a heading of another (guide.md#install): opened there.
+  // Where the reader is, for the outline: the heading at the top of the preview, the editor's caret line.
+  let readingLine = $state(0),
+    editorLine = $state(1);
   let pendingAnchor = "",
     anchorAt = $state(""),
     mdView = $state<ReturnType<typeof MarkdownView>>();
@@ -663,6 +667,7 @@
             startLine={line}
             ondirty={(d) => (dirty = d)}
             ontext={shownAs === "markdown" ? (t) => (draft = t) : undefined}
+            oncaret={(l) => (editorLine = l)}
             {onerror}
             ondone={(saved) => {
               editing = false;
@@ -676,7 +681,7 @@
             disk={myDisk}
           />{#if livePreview && draft !== null}<MarkdownView path={selected} text={draft} onopen={openFromDoc} />{/if}
         </div>{/key}
-    {:else if selected && shownAs === "markdown" && !asSource}{#key selected + version}<MarkdownView bind:this={mdView} path={selected} disk={myDisk} startLine={line} anchor={anchorAt} onopen={openFromDoc} />{/key}
+    {:else if selected && shownAs === "markdown" && !asSource}{#key selected + version}<MarkdownView bind:this={mdView} path={selected} disk={myDisk} startLine={line} anchor={anchorAt} onopen={openFromDoc} onheading={(l) => (readingLine = l)} />{/key}
     {:else if selected && shownAs !== "code" && !(previewable && asSource)}{#key selected}<MediaView path={selected} viewer={shownAs} version={diskVersion} />{/key}
     {:else if selected}{#key selected + version}<CodeViewer
           bind:this={viewer}
@@ -709,14 +714,13 @@
           <span><kbd>Ctrl</kbd><kbd>\</kbd> Split right</span>
         </div>
       </div>{/if}
-    {#if showOutline && selected}<aside class="outline" transition:slide={{ x: 24 }}>
-        <div class="section-label">
-          Outline<button class="icon-button" aria-label="Close outline" onclick={() => (showOutline = false)}><PanelRightClose size={13} /></button>
-        </div>
-        {#each outline as sym}<button class:heading={/^h[1-6]$/.test(sym.kind)} style:padding-left={/^h[1-6]$/.test(sym.kind) ? `${10 + (Number(sym.kind[1]) - 1) * 12}px` : null} onclick={() => open(selected, sym.line)}
-            ><span class="symbol-kind">{sym.kind.slice(0, 2)}</span>{sym.name}<span>{sym.line}</span></button
-          >{/each}{#if !outline.length}<p class="small muted">{shownAs === "markdown" ? "No headings." : "No declarations found."}</p>{/if}
-      </aside>{/if}
+    {#if showOutline && selected}<div class="outline-wrap" transition:slide={{ x: 24 }}><Outline
+          items={outline}
+          doc={shownAs === "markdown"}
+          active={editing ? editorLine : shownAs === "markdown" && !asSource ? readingLine : cursor.line + 1}
+          onpick={(l) => open(selected, l)}
+          onclose={() => (showOutline = false)}
+        /></div>{/if}
   </div>
 </div>
 {#if menu}<div class="tab-menu" role="menu" style:left="{menuAt.x}px" style:top="{menuAt.y}px" transition:fade={{ duration: 90 }}>

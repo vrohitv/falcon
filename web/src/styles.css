@@ -602,41 +602,12 @@ svg {
 .file-empty {
   margin: auto;
 }
-.outline {
-  width: 205px;
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-  overflow: auto;
-  padding-bottom: 10px;
-  flex-shrink: 0;
-}
-.outline button:not(.icon-button) {
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  text-align: left;
-  padding: 6px 10px;
-}
-.outline button > span:last-child {
-  margin-left: auto;
-  color: var(--subtle);
-}
 .symbol-kind {
   font: 8px var(--font-mono);
   padding: 1px 3px;
   background: var(--line);
   border-radius: 3px;
   color: var(--text);
-}
-.outline p,
-.outline h4,
-.outline pre {
-  padding: 10px;
-}
-.outline pre {
-  font-size: 12px;
 }
 .search-results,
 .diff-view {
@@ -783,9 +754,6 @@ svg {
 @media (max-width: 1270px) {
 .file-sidebar {
     --tree-default: 180px;
-  }
-.outline {
-    width: 170px;
   }
 }
 @media (max-width: 1050px) {
@@ -992,4 +960,10 @@ body.resizing * {
     height: 1px;
     cursor: row-resize;
   }
+}
+/* The outline beside a file (Outline.svelte draws it). */
+.outline-wrap {
+  display: flex;
+  flex-shrink: 0;
+  min-height: 0;
 }

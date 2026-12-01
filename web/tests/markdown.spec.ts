@@ -62,24 +62,71 @@ test("the outline lists the headings and goes to them, in the preview and while 
     await expect(page.locator(".markdown-doc h1")).toHaveText("Long");
     await page.getByRole("button", { name: "Outline" }).click();
     const outline = page.locator("aside.outline");
-    await expect(outline.locator("button.heading")).toHaveCount(61);
-    // Headings are indented by level.
-    const h1 = await outline.locator("button.heading", { hasText: "Long" }).evaluate((b) => parseFloat(getComputedStyle(b).paddingLeft));
-    const h2 = await outline.locator("button.heading", { hasText: "Section 1" }).first().evaluate((b) => parseFloat(getComputedStyle(b).paddingLeft));
-    expect(h2).toBeGreaterThan(h1);
-    // In the preview: the heading comes to the top, without reloading the document.
+    const entry = (name: string) => outline.getByRole("button", { name, exact: true });
+    await expect(outline.locator(".entry.heading")).toHaveCount(61);
+    await expect(outline.locator(".title")).toHaveText("On this page");
+    // A table of contents: no kind badges or line numbers; sections indented under the title.
+    await expect(entry("Section 1")).toHaveText("Section 1");
+    const indent = (name: string) => outline.locator(".row", { has: page.getByRole("button", { name, exact: true }) }).evaluate((r) => parseFloat(getComputedStyle(r).paddingLeft));
+    expect(await indent("Section 1")).toBeGreaterThan(await indent("Long"));
+    // In the preview: the heading comes to the top, without reloading the document, and is marked as
+    // the one being read.
     await page.locator(".markdown-doc").evaluate((e) => ((e as any).__same = true));
-    await outline.locator("button.heading", { hasText: /^h2Section 45\d*$/ }).click();
+    await entry("Section 45").click();
     await expect.poll(() => fromTop(page, "Section 45")).toBeLessThan(60);
     expect(await fromTop(page, "Section 45")).toBeGreaterThanOrEqual(0);
     expect(await page.locator(".markdown-doc").evaluate((e) => (e as any).__same)).toBe(true);
+    await expect(outline.locator(".row.current")).toHaveText("Section 45");
+    // Scrolling the document by hand moves the mark.
+    await page.locator(".doc-view").evaluate((e) => (e.scrollTop = 0));
+    await expect(outline.locator(".row.current")).toHaveText("Long");
+    // The filter narrows the list; Enter goes to the first match.
+    const filter = outline.getByLabel("Filter outline");
+    await filter.fill("section 3");
+    await expect(outline.locator(".entry.heading")).toHaveCount(11);
+    await filter.press("Enter");
+    await expect.poll(() => fromTop(page, "Section 3")).toBeLessThan(60);
+    await filter.fill("");
+    // Folding the title hides its sections.
+    await outline.getByRole("button", { name: "Collapse Long" }).click();
+    await expect(outline.locator(".entry.heading")).toHaveCount(1);
+    await outline.getByRole("button", { name: "Expand Long" }).click();
+    await expect(outline.locator(".entry.heading")).toHaveCount(61);
     // While editing (beside the live preview): the editor goes to the heading's line.
     await page.getByRole("button", { name: "Edit file" }).click();
     await expect(page.locator("textarea.editor-text")).toBeFocused();
-    await outline.locator("button.heading", { hasText: /^h2Section 50\d*$/ }).click();
+    await entry("Section 50").click();
     const line = body.indexOf("## Section 50") + 1;
     await expect(page.locator(".editor .code-foot")).toContainText(`Ln ${line},`);
     await page.getByRole("button", { name: "Done editing" }).click();
+  } finally {
+    rmSync(file, { force: true });
+  }
+  done();
+});
+
+test("a code outline: an icon per kind, methods under their type, the caret's declaration marked", async ({ page }) => {
+  const done = watch(page);
+  const id = await gammaID(page);
+  const file = join(gamma, "shapes.go");
+  writeFileSync(file, "package shapes\n\ntype Shape interface {\n\tArea() float64\n}\n\ntype Circle struct {\n\tR float64\n}\n\nfunc (c Circle) Area() float64 { return 3.14 * c.R * c.R }\n\nfunc (c *Circle) Grow(f float64) { c.R *= f }\n\nconst Pi = 3.14\n\nfunc New(r float64) Circle { return Circle{R: r} }\n");
+  try {
+    await page.goto(`/r/${id}/#shapes.go:13`);
+    await expect(page.locator(".code-row.current")).toBeVisible();
+    await page.getByRole("button", { name: "Outline" }).click();
+    const outline = page.locator("aside.outline");
+    await expect(outline.locator(".title")).toHaveText("Outline");
+    await expect(outline.locator(".entry .name")).toHaveText(["Shape", "Circle", "Area", "Grow", "Pi", "New"]);
+    // Grow (on *Circle) and Area sit under Circle; the kinds have their own icons.
+    const depth = (name: string) => outline.locator(".row", { has: page.getByRole("button", { name: new RegExp(`${name}$`) }) }).evaluate((r) => parseFloat(getComputedStyle(r).paddingLeft));
+    expect(await depth("Grow")).toBeGreaterThan(await depth("Circle"));
+    await expect(outline.locator(".row", { hasText: "Shape" }).locator(".kind")).toHaveClass(/iface/);
+    await expect(outline.locator(".row", { hasText: "Grow" }).locator(".kind")).toHaveClass(/method/);
+    // The caret is on line 13: Grow is marked. A click on New moves the caret there, and the mark.
+    await expect(outline.locator(".row.current .name")).toHaveText("Grow");
+    await outline.getByRole("button", { name: /New$/ }).click();
+    await expect(page.locator(".code-foot span").first()).toContainText("Ln 17");
+    await expect(outline.locator(".row.current .name")).toHaveText("New");
   } finally {
     rmSync(file, { force: true });
   }

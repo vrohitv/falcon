@@ -28,6 +28,7 @@
     ondirty,
     onerror,
     ontext,
+    oncaret,
     disk = null,
   }: {
     path: string;
@@ -38,6 +39,8 @@
     onerror: (message: string) => void;
     /** The text as it is being edited (for a live preview beside the editor), a moment after typing stops. */
     ontext?: (text: string) => void;
+    /** The caret's line, as it moves (the outline marks the entry it is in). */
+    oncaret?: (line: number) => void;
   } = $props();
 
   const LH = 22;
@@ -67,6 +70,7 @@
     Array.from({ length: lines }, (_, i) => i + 1).join("\n"),
   );
   $effect(() => ondirty(dirty));
+  $effect(() => oncaret?.(line));
   // The live preview follows the text, but not on every key of a fast typist in a long document.
   $effect(() => {
     if (!ontext || loading) return;
